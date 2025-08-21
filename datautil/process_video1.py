@@ -11,8 +11,8 @@ def extract_step_and_view(filename):
 
 output_prefix = "puppet_video_"
 FPS = 30
-image_dir = os.listdir('/data/share_nips/robot/aidlux/pick_pen')
-image_dir = '/data/share_nips/robot/aidlux/pick_pen/episode_50'
+image_dir = os.listdir('/data/share_nips/robot/aidlux/bread/')
+image_dir = '/data/share_nips/robot/aidlux/bread/episode_50'
 views = {'left': [], 'right': [], 'front': []}
 
 for filename in os.listdir(image_dir):

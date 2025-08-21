@@ -18,7 +18,14 @@ SIM_TASK_CONFIGS = {
     },
 
     'sim_pick_pen': {
-        'dataset_dir': '/data/share_nips/robot/aidlux',
+        'dataset_dir': '/data/share_nips/robot/aidlux/pick_pen',
+        'num_episodes': 97,  # 无
+        'episode_len': 400,  # eval用到
+        'camera_names': ['top', 'left', 'right'] # 无
+    },
+
+    'sim_bread': {
+        'dataset_dir': '/data/share_nips/robot/aidlux/bread_full',
         'num_episodes': 97,  # 无
         'episode_len': 400,  # eval用到
         'camera_names': ['top', 'left', 'right'] # 无

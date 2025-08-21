@@ -93,6 +93,16 @@ class EpisodicDataset1(torch.utils.data.Dataset):
         self.norm_stats = norm_stats
         self.num_queries = num_queries
 
+        self.joint_left_mean = norm_stats["joint_left"]['mean']
+        self.joint_left_std = norm_stats["joint_left"]['std']
+        self.joint_right_mean = norm_stats["joint_right"]['mean']
+        self.joint_right_std = norm_stats["joint_right"]['std']
+
+        self.gripper_left_mean = norm_stats["gripper_left"]['mean']
+        self.gripper_left_std = norm_stats["gripper_left"]['std']
+        self.gripper_right_mean = norm_stats["gripper_right"]['mean']
+        self.gripper_right_std = norm_stats["gripper_right"]['std']
+
     def __len__(self) -> int:
         return len(self.episode_list)
 
@@ -113,15 +123,13 @@ class EpisodicDataset1(torch.utils.data.Dataset):
         left_tensor = torch.tensor(np.array(left_image)).permute(2, 0, 1)
         right_tensor = torch.tensor(np.array(right_image)).permute(2, 0, 1)
         image_data = torch.stack([front_tensor, left_tensor, right_tensor], dim=0)  # (3, 3, H, W)
+        image_data = image_data / 255.0
 
-        qpos_data = torch.cat([
-            (torch.tensor(current_step["puppet/joint_position_left"]) - self.norm_stats["joint_position_left"][
-                'mean']) / \
-            self.norm_stats["joint_position_left"]['std'],
-            (torch.tensor(
-                current_step["puppet/joint_position_right"]) - self.norm_stats["joint_position_right"]['mean']) / \
-            self.norm_stats["joint_position_right"]['std']
-        ], dim=0)
+        qpos_joint_left = (torch.tensor(current_step["puppet/joint_position_left"])[:6] - self.joint_left_mean) / self.joint_left_std
+        qpos_joint_right = (torch.tensor(current_step["puppet/joint_position_right"])[:6] - self.joint_right_mean) / self.joint_right_std
+        qpos_gripper_left = (torch.tensor(current_step["puppet/joint_position_left"])[-1:] - self.gripper_left_mean) / self.gripper_left_std
+        qpos_gripper_right = (torch.tensor(current_step["puppet/joint_position_right"])[-1:] - self.gripper_right_mean) / self.gripper_right_std
+        qpos_data = torch.cat([qpos_joint_left, qpos_joint_right, qpos_gripper_left, qpos_gripper_right], dim=0)
 
         left_list = []
         right_list = []
@@ -129,13 +137,11 @@ class EpisodicDataset1(torch.utils.data.Dataset):
             step = episode_data[f"step_{i + 1}"]
             left_list.append(step["puppet/joint_position_left"])
             right_list.append(step["puppet/joint_position_right"])
-        action_left = (torch.tensor(left_list) - self.norm_stats["joint_position_left"]['mean']) / \
-                      self.norm_stats["joint_position_left"]['std']
-        action_right = (torch.tensor(right_list) - self.norm_stats["joint_position_right"]['mean']) / \
-                       self.norm_stats["joint_position_right"]['std']
-        action_data = torch.cat([action_left, action_right], dim=1)
-
-        image_data = image_data / 255.0
+        action_joint_left = (torch.tensor(left_list)[:,:6] - self.joint_left_mean) / self.joint_left_std
+        action_joint_right = (torch.tensor(right_list)[:,:6] - self.joint_right_mean) / self.joint_right_std
+        action_gripper_left = (torch.tensor(left_list)[:,-1:] - self.gripper_left_mean) / self.gripper_left_std
+        action_gripper_right = (torch.tensor(right_list)[:,-1:] - self.gripper_right_mean) / self.gripper_right_std
+        action_data = torch.cat([action_joint_left, action_joint_right, action_gripper_left, action_gripper_right], dim=1)
 
         is_pad = np.zeros(self.num_queries)
         is_pad = torch.from_numpy(is_pad).bool()
@@ -194,13 +200,42 @@ def get_first_level_dirs(root_path):
             first_level_dirs.append(item_path)
     return sorted(first_level_dirs)
 
+def get_stats(all_episodes):
+    all_joint_positions_left = []
+    all_joint_positions_right = []
+    all_gripper_angle_right = []
+    all_gripper_angle_left = []
+    for episode in all_episodes:
+        for step_data in episode.values():
+            joint_position_left = step_data.get("puppet/joint_position_left")[:6]
+            joint_position_right = step_data.get("puppet/joint_position_right")[:6]
+            all_joint_positions_left.append(joint_position_left)
+            all_joint_positions_right.append(joint_position_right)
+
+            gripper_angle_left = step_data.get("puppet/joint_position_left")[-1]
+            gripper_angle_right = step_data.get("puppet/joint_position_right")[-1]
+            all_gripper_angle_left.append(gripper_angle_left)
+            all_gripper_angle_right.append(gripper_angle_right)
+
+    all_joint_positions_left = np.array(all_joint_positions_left).flatten()
+    all_joint_positions_right = np.array(all_joint_positions_right).flatten()
+    all_gripper_angle_left = np.array(all_gripper_angle_left).flatten()
+    all_gripper_angle_right = np.array(all_gripper_angle_right).flatten()
+    norm_stats = {
+        "joint_left": {"mean": all_joint_positions_left.mean(), "std": all_joint_positions_left.std()},
+        "joint_right": {"mean": all_joint_positions_right.mean(), "std": all_joint_positions_right.std()},
+        "gripper_left": {"mean": all_gripper_angle_left.mean(), "std": all_gripper_angle_left.std()},
+        "gripper_right": {"mean": all_gripper_angle_right.mean(), "std": all_gripper_angle_right.std()},
+    }
+    return norm_stats
 
 def preprocess_dataset(root_dir: str, train_ratio: float = 0.8, seed: int = 42) -> tuple:
     all_episodes = []
-    first_level_dirs = get_first_level_dirs(root_dir)
+    # first_level_dirs = get_first_level_dirs(root_dir)
+    first_level_dirs = [root_dir]
     for dir_path in first_level_dirs:
         # json_path = os.path.join(dir_path, "data.json")
-        json_files = glob.glob(os.path.join(dir_path, "*.json"))
+        json_files = glob.glob(os.path.join(dir_path, "data.json"))
         if not json_files:
             continue
         with open(json_files[0], 'r') as f:
@@ -213,24 +248,7 @@ def preprocess_dataset(root_dir: str, train_ratio: float = 0.8, seed: int = 42) 
                         step_data[key] = full_path
         all_episodes.extend(data.values())
 
-    all_joint_positions_left = []
-    all_joint_positions_right = []
-    for episode in all_episodes:
-        for step_data in episode.values():
-            joint_position_left = step_data.get("puppet/joint_position_left")
-            joint_position_right = step_data.get("puppet/joint_position_right")
-            all_joint_positions_left.append(joint_position_left)
-            all_joint_positions_right.append(joint_position_right)
-    all_joint_positions_left = np.array(all_joint_positions_left).flatten()
-    all_joint_positions_right = np.array(all_joint_positions_right).flatten()
-    mean_left = np.mean(all_joint_positions_left)
-    std_left = np.std(all_joint_positions_left)
-    mean_right = np.mean(all_joint_positions_right)
-    std_right = np.std(all_joint_positions_right)
-    norm_stats = {
-        "joint_position_left": {"mean": mean_left, "std": std_left},
-        "joint_position_right": {"mean": mean_right, "std": std_right}
-    }
+    norm_stats = get_stats(all_episodes)
 
     generator = torch.Generator().manual_seed(seed)
     indices = torch.randperm(len(all_episodes), generator=generator).tolist()
@@ -297,7 +315,7 @@ def load_data(dataset_dir, num_episodes, camera_names, batch_size_train, batch_s
     return train_dataloader, val_dataloader, norm_stats, train_dataset.is_sim
 
 
-def load_data1(dataset_dir, camera_names, batch_size_train, batch_size_val, num_queries):
+def load_data1(dataset_dir, batch_size_train, batch_size_val, num_queries):
     train_ratio = 0.8
     train_episodes, val_episodes, norm_stats = preprocess_dataset(dataset_dir, train_ratio, 42)
     print(f"📁 {dataset_dir} | ✅ Total: {len(train_episodes) + len(val_episodes)} episodes "

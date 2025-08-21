@@ -14,9 +14,9 @@ import os
 import numpy as np
 import json
 from openpi_client import base_policy as _base_policy
+from datautil.process_img import SERVERLOG
 
 BasePolicy = _base_policy.BasePolicy
-
 
 class ACTPolicy(nn.Module):
     def __init__(self, args_override):
@@ -105,10 +105,18 @@ class SEVERPolicy(BasePolicy):
             ckpt_name,
             temporal_agg
     ):
-        ckpt_path = os.path.join(ckpt_dir, ckpt_name)
-        ckpt_dir = '/data/huangguang/checkpoint/act/pick_pen/chunk30'
-        ckpt_path = "/data/huangguang/checkpoint/act/pick_pen/chunk30/policy_epoch_350_seed_0.ckpt"
-        # ckpt_path = '/data/huangguang/act/checkpoint4/pick_pen/policy_best.ckpt'
+        #ckpt_path = os.path.join(ckpt_dir, ckpt_name)
+        ckpt_dir = '/data/huangguang/checkpoint/act/bread/chunk30'
+        ckpt_path = "/data/huangguang/checkpoint/act/bread/chunk30/policy_epoch_500_seed_0.ckpt"#policy_best#policy_epoch_200_seed_0
+        policy_config['num_queries']=30
+        experimet_name = 'experiment1'
+        img_dirs = [
+            os.path.join('log', experimet_name, "image_front"),
+            os.path.join('log', experimet_name, "image_left"),
+            os.path.join('log', experimet_name, "image_right")
+        ]
+        self.SERVERlog = SERVERLOG(img_dirs,os.path.join('log', experimet_name), "joint.log")
+
         self.policy = ACTPolicy(policy_config)
         loading_status = self.policy.load_state_dict(torch.load(ckpt_path))
         print(loading_status)
@@ -119,10 +127,15 @@ class SEVERPolicy(BasePolicy):
         stats_path = os.path.join(ckpt_dir, f'dataset_stats.pkl')
         with open(stats_path, 'rb') as f:
             stats = pickle.load(f)
-            self.left_mean = stats['joint_position_left']['mean']
-            self.left_std = stats['joint_position_left']['std']
-            self.right_mean = stats['joint_position_right']['mean']
-            self.right_std = stats['joint_position_right']['std']
+            self.joint_left_mean = stats["joint_left"]['mean']
+            self.joint_left_std = stats["joint_left"]['std']
+            self.joint_right_mean = stats["joint_right"]['mean']
+            self.joint_right_std = stats["joint_right"]['std']
+
+            self.gripper_left_mean = stats["gripper_left"]['mean']
+            self.gripper_left_std = stats["gripper_left"]['std']
+            self.gripper_right_mean = stats["gripper_right"]['mean']
+            self.gripper_right_std = stats["gripper_right"]['std']
 
         self.query_frequency = policy_config['num_queries']
         self.temporal_agg = temporal_agg
@@ -141,10 +154,11 @@ class SEVERPolicy(BasePolicy):
             left_qpos = torch.from_numpy(obs['observation_joint_position_left']).float().cuda()
             right_qpos = torch.from_numpy(obs['observation_joint_position_right']).float().cuda()
 
-            qpos = torch.cat([
-                (left_qpos - self.left_mean) / self.left_std,
-                (right_qpos - self.right_mean) / self.right_std
-            ], dim=0).unsqueeze(0)
+            qpos_joint_left = (left_qpos[:6]- self.joint_left_mean) / self.joint_left_std
+            qpos_joint_right = (right_qpos[:6] - self.joint_right_mean) / self.joint_right_std
+            qpos_gripper_left = (left_qpos[-1:] - self.gripper_left_mean) / self.gripper_left_std
+            qpos_gripper_right = (right_qpos[-1:] - self.gripper_right_mean) / self.gripper_right_std
+            qpos_data = torch.cat([qpos_joint_left, qpos_joint_right, qpos_gripper_left, qpos_gripper_right], dim=0).unsqueeze(0)
 
             curr_images = []
             for cam_name in ['observation_front_image', 'observation_left_wrist_image',
@@ -154,56 +168,20 @@ class SEVERPolicy(BasePolicy):
             curr_image = np.stack(curr_images, axis=0)
             curr_image = torch.from_numpy(curr_image / 255.0).float().cuda().unsqueeze(0)
 
-            if self.t % self.query_frequency == 0:
-                self.all_actions = self.policy(qpos, curr_image)
-            if self.temporal_agg:
-                actions_for_curr_step = []
-                self.all_time_actions.append(self.all_actions)
-                for i in range(self.num_queries):
-                    if len(self.all_time_actions) < i + 1:
-                        break
-                    action = self.all_time_actions[-1 - i][0, i].unsqueeze(0)  # (1, 14)
-                    actions_for_curr_step.append(action)
-                actions_for_curr_step.reverse()
-                actions_for_curr_step = torch.cat(actions_for_curr_step, dim=0)
-
-                k = 0.01
-                exp_weights = np.exp(-k * np.arange(len(actions_for_curr_step)))
-                exp_weights = exp_weights / exp_weights.sum()
-                exp_weights = torch.from_numpy(exp_weights).cuda().unsqueeze(dim=1)  # 时序越靠前权重越大
-                raw_action = (actions_for_curr_step * exp_weights).sum(dim=0, keepdim=True)
-            else:
-                raw_action = self.all_actions[:, self.t % self.query_frequency]
-            self.t += 1
-
-            raw_action = self.policy(qpos, curr_image)
+            raw_action = self.policy(qpos_data, curr_image)
 
             ### post-process actions
             action = torch.cat([
-                raw_action[..., :7] * self.left_std + self.left_mean,
-                raw_action[..., 7:] * self.right_std + self.right_mean
+                raw_action[..., :6] * self.joint_left_std + self.joint_left_mean,
+                raw_action[..., 6:12] * self.joint_right_std + self.joint_right_mean,
+                raw_action[..., 12:13] * self.gripper_left_std + self.gripper_left_mean,
+                raw_action[..., -1:] * self.gripper_right_std + self.gripper_right_mean
             ], dim=2).squeeze(dim=0)
 
-            # action = torch.cat([
-            #     raw_action[:,  : 7] * self.left_std + self.left_mean,
-            #     raw_action[:,  7:] * self.right_std + self.right_mean
-            # ], dim=1)
             action = action.cpu().numpy()
 
-            # === 记录当前动作 ===
-            log_entry = {
-                "timestep": self.t,
-                "raw_action": raw_action.cpu().numpy()[0].tolist(),  # 归一化前输出
-                "post_action": action.tolist(),  # 实际输出动作
-                "left_qpos": left_qpos.cpu().numpy().tolist(),
-                "right_qpos": right_qpos.cpu().numpy().tolist(),
-            }
-
-            # 写入文件（追加模式）
-            log_file_path = "hglog.jsonl"
-            with open(log_file_path, "a") as f:
-                f.write(json.dumps(log_entry) + "\n")
-
+            aa = torch.cat([left_qpos, right_qpos],dim=0)
+            self.SERVERlog.write(curr_images,aa,action)
             return {"actions": action}
 
     @property
