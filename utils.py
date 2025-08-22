@@ -254,7 +254,8 @@ def preprocess_dataset(root_dir: str, train_ratio: float = 0.8, seed: int = 42) 
     indices = torch.randperm(len(all_episodes), generator=generator).tolist()
 
     split_idx = int(len(all_episodes) * train_ratio)
-    train_episodes = [all_episodes[i] for i in indices[:split_idx]]
+    # train_episodes = [all_episodes[i] for i in indices[:split_idx]]
+    train_episodes = all_episodes
     val_episodes = [all_episodes[i] for i in indices[split_idx:]]
 
     return train_episodes, val_episodes, norm_stats

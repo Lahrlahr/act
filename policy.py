@@ -13,9 +13,9 @@ import pickle
 import os
 import numpy as np
 import json
-from openpi_client import base_policy as _base_policy
 from datautil.process_img import SERVERLOG
 
+from openpi_client import base_policy as _base_policy
 BasePolicy = _base_policy.BasePolicy
 
 class ACTPolicy(nn.Module):
@@ -37,13 +37,13 @@ class ACTPolicy(nn.Module):
             # is_pad = is_pad[:, :self.model.num_queries]
 
             a_hat, is_pad_hat, (mu, logvar) = self.model(qpos, image, env_state, actions, is_pad)
-            total_kld, dim_wise_kld, mean_kld = kl_divergence(mu, logvar)
+            # total_kld, dim_wise_kld, mean_kld = kl_divergence(mu, logvar)
             loss_dict = dict()
             all_l1 = F.l1_loss(actions, a_hat, reduction='none')
             l1 = (all_l1 * ~is_pad.unsqueeze(-1)).mean()
             loss_dict['l1'] = l1
-            loss_dict['kl'] = total_kld[0]
-            loss_dict['loss'] = loss_dict['l1'] + loss_dict['kl'] * self.kl_weight
+            # loss_dict['kl'] = total_kld[0]
+            loss_dict['loss'] = loss_dict['l1']
             return loss_dict
         else:  # inference time
             a_hat, _, (_, _) = self.model(qpos, image, env_state)  # no action, sample from prior
@@ -107,9 +107,9 @@ class SEVERPolicy(BasePolicy):
     ):
         #ckpt_path = os.path.join(ckpt_dir, ckpt_name)
         ckpt_dir = '/data/huangguang/checkpoint/act/bread/chunk30'
-        ckpt_path = "/data/huangguang/checkpoint/act/bread/chunk30/policy_epoch_500_seed_0.ckpt"#policy_best#policy_epoch_200_seed_0
+        ckpt_path = "/data/huangguang/checkpoint/act/bread/chunk30/policy_epoch_1000_seed_0.ckpt"#policy_best#policy_epoch_200_seed_0
         policy_config['num_queries']=30
-        experimet_name = 'experiment1'
+        experimet_name = 'experiment2'
         img_dirs = [
             os.path.join('log', experimet_name, "image_front"),
             os.path.join('log', experimet_name, "image_left"),
@@ -173,8 +173,8 @@ class SEVERPolicy(BasePolicy):
             ### post-process actions
             action = torch.cat([
                 raw_action[..., :6] * self.joint_left_std + self.joint_left_mean,
-                raw_action[..., 6:12] * self.joint_right_std + self.joint_right_mean,
                 raw_action[..., 12:13] * self.gripper_left_std + self.gripper_left_mean,
+                raw_action[..., 6:12] * self.joint_right_std + self.joint_right_mean,
                 raw_action[..., -1:] * self.gripper_right_std + self.gripper_right_mean
             ], dim=2).squeeze(dim=0)
 

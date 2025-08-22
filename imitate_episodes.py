@@ -370,7 +370,7 @@ def train_bc(train_dataloader, val_dataloader, config):
                 best_ckpt_info = (epoch, min_val_loss, deepcopy(policy.state_dict()))
         print(f"Val: {' '.join(f'{k}: {v.item():.3f}' for k, v in epoch_summary.items())}")
 
-        if epoch % 100 == 0:
+        if epoch % 50 == 0:
             ckpt_path = os.path.join(ckpt_dir, f'policy_epoch_{epoch}_seed_{seed}.ckpt')
             torch.save(policy.state_dict(), ckpt_path)
             plot_history(train_history, validation_history, epoch, ckpt_dir, seed)
