@@ -33,7 +33,7 @@ class Transformer(nn.Module):
         decoder_layer = TransformerDecoderLayer(d_model, nhead, dim_feedforward,
                                                 dropout, activation, normalize_before)
         decoder_norm = nn.LayerNorm(d_model)
-        self.decoder = TransformerDecoder(decoder_layer, num_decoder_layers, decoder_norm,
+        self.decoder = TransformerDecoder(decoder_layer, 1, decoder_norm,
                                           return_intermediate=return_intermediate_dec)
 
         self._reset_parameters()
@@ -127,13 +127,13 @@ class TransformerDecoder(nn.Module):
                            memory_key_padding_mask=memory_key_padding_mask,
                            pos=pos, query_pos=query_pos)
             if self.return_intermediate:
-                intermediate.append(self.norm(output))
-
-        if self.norm is not None:
-            output = self.norm(output)
-            if self.return_intermediate:
-                intermediate.pop()
                 intermediate.append(output)
+
+        # if self.norm is not None:
+        #     output = self.norm(output)
+        #     if self.return_intermediate:
+        #         intermediate.pop()
+        #         intermediate.append(output)
 
         if self.return_intermediate:
             return torch.stack(intermediate)
@@ -238,11 +238,10 @@ class TransformerDecoderLayer(nn.Module):
                               key_padding_mask=tgt_key_padding_mask)[0]
         tgt = tgt + self.dropout1(tgt2)
         tgt = self.norm1(tgt)
-        k = torch.cat([self.with_pos_embed(tgt, query_pos), self.with_pos_embed(memory, pos)], dim=0)
-        v = torch.cat([tgt, memory], dim=0)
+
         tgt2 = self.multihead_attn(query=self.with_pos_embed(tgt, query_pos),
-                                   key=k,
-                                   value=v, attn_mask=memory_mask,
+                                   key=self.with_pos_embed(memory, pos),
+                                   value=memory, attn_mask=memory_mask,
                                    key_padding_mask=memory_key_padding_mask)[0]
         tgt = tgt + self.dropout2(tgt2)
         tgt = self.norm2(tgt)
