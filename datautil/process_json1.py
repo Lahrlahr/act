@@ -3,10 +3,11 @@ import os.path
 
 import numpy as np
 from tqdm import tqdm
+import tyro
 from process_util import find_second_level_dirs, find_first_level_dirs
 
 
-def load_and_filter_episodes(json_path, min_length=100):
+def load_and_filter_episodes(json_path, min_length=50):
     with open(json_path, 'r') as f:
         data = json.load(f)  # dict: {episode_0: {step_0: {}, step_1: {}}, ...}
 
@@ -24,18 +25,21 @@ def load_and_filter_episodes(json_path, min_length=100):
         if not steps:
             continue  # 空 episode 直接跳过
 
+        if not os.path.isdir(os.path.join('/data/share_nips/robot/aidlux/hg/bread/right/',ep_name)):
+            continue
+
         total_original_steps += len(steps)
 
         # 初始化第一个 step
         prev_step_name, prev_step_data = steps[0]
-        prev_left = np.round(prev_step_data.get(key_left), 2)
-        prev_right = np.round(prev_step_data.get(key_right), 2)
+        prev_left = np.round(prev_step_data.get(key_left), 3)
+        prev_right = np.round(prev_step_data.get(key_right), 3)
 
         filtered_step_list = [prev_step_data]  # 保留第一个 step
 
         for step_name, step_data in steps[1:]:
-            curr_left = np.round(step_data.get(key_left), 2)
-            curr_right = np.round(step_data.get(key_right), 2)
+            curr_left = np.round(step_data.get(key_left), 3)
+            curr_right = np.round(step_data.get(key_right), 3)
 
             current_14d = np.concatenate([curr_left, curr_right])
             previous_14d = np.concatenate([prev_left, prev_right])
@@ -64,14 +68,15 @@ def load_and_filter_episodes(json_path, min_length=100):
 
     return filtered_episodes
 
+def main():
+    # for dir_path in find_first_level_dirs(root_dir):
+    for dir_path in ['/data/share_nips/robot/aidlux/hg/bread/right/']:
+        # if not os.path.exists(os.path.join(dir_path, 'data.json')):
+        #     continue
+        data = load_and_filter_episodes(os.path.join(dir_path, 'data.json'))
+        with open(os.path.join(dir_path, 'data.json'), 'w') as f:
+            json.dump(data, f, indent=2)
+        print(f"成功保存🤷‍♂️🤷‍♂️🤷‍♂️🤷‍♂️🤷‍♂️🤷‍♂️, {dir_path}")
 
-# aa = load_and_filter_episodes('/data/share_nips/robot/aidlux/bread_full/episode.json')
-# root_dir = '/data/share_nips/robot/ario1/set_the_cup'
-# for dir_path in find_first_level_dirs(root_dir):
-for dir_path in ['/data/share_nips/robot/aidlux/pick_pen']:
-    # if not os.path.exists(os.path.join(dir_path, 'data.json')):
-    #     continue
-    data = load_and_filter_episodes(os.path.join(dir_path, 'pickpen_data.json'))
-    with open(os.path.join(dir_path, 'data.json'), 'w') as f:
-        json.dump(data, f, indent=2)
-    print(f"成功保存🤷‍♂️🤷‍♂️🤷‍♂️🤷‍♂️🤷‍♂️🤷‍♂️, {dir_path}")
+if __name__ == "__main__":
+     tyro.cli(main)

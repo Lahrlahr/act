@@ -106,10 +106,10 @@ class SEVERPolicy(BasePolicy):
             temporal_agg
     ):
         #ckpt_path = os.path.join(ckpt_dir, ckpt_name)
-        ckpt_dir = '/data/huangguang/checkpoint/act/bread1/chunk20'
-        ckpt_path = "/data/huangguang/checkpoint/act/bread1/chunk20/policy_epoch_400_seed_0.ckpt"#policy_best#policy_epoch_200_seed_0
-        policy_config['num_queries']=20
-        experimet_name = 'experiment1'
+        ckpt_dir = '/data/huangguang/checkpoint/act/bread2/chunk40'
+        ckpt_path = "/data/huangguang/checkpoint/act/bread2/chunk40/policy_epoch_950_seed_0.ckpt"#policy_best#policy_epoch_200_seed_0
+        policy_config['num_queries']=40
+        experimet_name = 'experiment2'
         img_dirs = [
             os.path.join('log', experimet_name, "image_front"),
             os.path.join('log', experimet_name, "image_left"),

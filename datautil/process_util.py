@@ -1,5 +1,5 @@
 import os
-
+from pathlib import Path
 def find_second_level_dirs(root_dir):
     second_level_dirs = []
 
@@ -25,3 +25,9 @@ def find_first_level_dirs(root_dir):
         if os.path.isdir(item_path):
             first_level_dirs.append(item_path)
     return first_level_dirs
+
+def get_last_two(path):
+    p = Path(path)
+    if len(p.parts) < 2:
+        return None  # 路径太短
+    return "/".join(p.parts[-2:])
